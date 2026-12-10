@@ -1,0 +1,131 @@
+远程启动 · 完整分享包 使用说明
+================================
+
+把这个 zip 直接发给朋友即可。包里同时有两套东西：
+  【完整源码】—— 给朋友的 WorkBuddy 重新编译（根目录）
+  【各端成品】—— 不想编译就直接拿来用（prebuilt/ 目录）
+
+三端齐备：Windows PC 服务端 / iStoreOS 网关 + 网页 / 安卓 APK。
+
+
+一、包里有什么
+--------------
+
+根目录（源码，编译用）
+  cmd/tray/            Windows 托盘服务端源码 + exe 图标资源 .syso
+  cmd/gateway/         统一网关源码 + 内嵌网页前端 web/
+  internal/            公共库（配置、进程树、图标提取、设置面板 UI…）
+  android/             Flutter 安卓端（目录名历史遗留，其实是完整 Flutter 工程）
+  vendor/              Go 依赖（已随包，离线可编译，不要删）
+  build/               一键构建脚本 + 图标生成脚本
+  configs/ deploy/     配置示例、iStoreOS 服务脚本
+  docs/                编译指南 / 网关部署 / 给 WorkBuddy 的说明
+  README.md            项目总览（目录、接口、安全边界）
+
+prebuilt/（各端成品，可直接用）
+  远程启动服务端.exe              PC 端：双击运行，托盘里添加要启动的程序
+  remote-launcher.apk             安卓端：装到手机，直连单台 PC
+  istoreos/                       网关端：传到路由器，手机浏览器访问
+    remote-gateway-linux-amd64    x86_64 路由器 / 软路由用
+    remote-gateway-linux-arm64    ARM 软路由用
+    gateway.json                  配置示例（把 addr 改成自己的 PC 地址）
+    init.d/remote-gateway         procd 开机自启 + 进程守护脚本
+    部署说明.txt                   手动部署步骤
+  web/                            网页前端静态文件
+
+  注 1：prebuilt 里的 exe 和网关二进制都是用包内源码重新编译的，与源码一致。
+  注 2：网页前端已内嵌进网关二进制，不需要单独部署 web/。
+        这份 web/ 只是给你查看/改界面用；改完要重新编译网关才生效。
+  注 3：APK 是 V6 定稿的安卓端，之后未改动，属「直连单台 PC」的旧方案；
+        推荐用网页网关统一管理，两者可并存、互不冲突。
+
+
+二、路线 A：交给朋友的 WorkBuddy 编译（推荐，能改代码）
+------------------------------------------------------
+1. 解压 zip，把 remote-launcher/ 文件夹作为工作区在 WorkBuddy 里打开。
+2. 把下面这段话发给它：
+
+     这是「Remote Launcher 局域网远程启动」的完整源码包。请阅读
+     README.md 和 docs/编译指南.md，检查本机 Go 环境，然后帮我编译出
+     全部产物（Windows 托盘 exe、Linux 网关 amd64/arm64），产物放到
+     dist/ 并告诉我每个文件的路径。缺环境或报错请自己排查修复；
+     端口保持 17890，不要删 vendor/ 目录。
+
+   更细的执行要点与坑位见 docs/给WorkBuddy的说明.md。
+3. 其实只需要装 Go 1.22+，然后双击 build\build_all.bat 即可。
+   Go 依赖都在 vendor/ 里，不用联网、不用配 GOPROXY。
+   Linux / macOS / Git Bash 用 bash build/build_all.sh。
+   想连 APK 一起编就跑 build\build_all.bat apk（需 Flutter + JDK 17 + Android SDK）。
+4. 产物在 dist/：
+     dist\远程启动服务端.exe
+     dist\istoreos\remote-gateway-linux-amd64
+     dist\istoreos\remote-gateway-linux-arm64
+     dist\istoreos\gateway.example.json
+     dist\istoreos\init.d\remote-gateway
+   加 apk 参数时另有 dist\remote-launcher.apk。
+
+   提醒：编译 exe 必须带 -ldflags "-H windowsgui -s -w"，
+   否则双击会弹一个黑色命令行窗口（脚本里已经带好了，别手工去掉）。
+
+
+三、路线 B：不编译，直接用 prebuilt/ 成品
+------------------------------------------
+按这个顺序装，一次就能通：
+
+  第 1 步 · PC（每台要被控制的 Windows 电脑）
+    把 prebuilt\远程启动服务端.exe 拷到电脑上双击运行。
+    无黑框，任务栏托盘出现白色火箭图标。
+    托盘右键「设置」→ 添加 exe / 文件 → 点「复制手机要填的地址」，
+    得到形如 192.168.1.100:17890 的地址。
+    条目可勾「静默启动」「需手机确认」「启用条目」。
+    首次运行建议点一次「一键放行防火墙」。
+    远程关机需要 V17+ 服务端：本包 exe 已是 V17；若从旧包升级，
+    每台电脑都要「托盘退出 → 覆盖 exe → 双击」（条目配置不会丢）。
+
+  第 2 步 · 路由器（可选，但推荐；多台电脑统一管理就靠它）
+    把 prebuilt\istoreos\ 整个目录传到 iStoreOS / OpenWrt 的
+    /opt/remote-launcher/，按里面的「部署说明.txt」执行：
+      uname -m 选对 amd64 / arm64 → chmod +x → enable → start
+    编辑 gateway.json，把 addr 改成第 1 步拿到的 PC 地址，restart 一下。
+    详细配置与排障见 docs/网关部署.md。
+
+  第 3 步 · 手机（二选一，可并存）
+    · 网页版（推荐）：浏览器打开 http://<路由器IP>:17890/
+      可「添加到主屏幕」，全屏无地址栏，像 App 一样。
+      所有电脑的清单/顺序/备注都存在路由器上，多台手机打开同一网址
+      看到的是同一份，不用每台手机各自添加。
+    · APK：安装 prebuilt\remote-launcher.apk，在 App 里填 PC 地址直连。
+      不用路由器也能用，但没有统一清单和排序。
+
+  没有路由器也完全可以：只做第 1 步 + 第 3 步的 APK 即可。
+
+
+四、约定与注意
+--------------
+  端口统一 17890（网关跑在路由器、PC 服务端跑在电脑，同号不冲突）
+  全程局域网直连：无公网服务器、无账号、无 TLS
+  PC 接口：GET /ping、GET /state、POST /cmd（JSON，无鉴权）
+  网关接口：/、/api/bootstrap、/api/status?id=、/api/cmd?id=、
+            /api/hosts、/api/login
+  口令默认关闭；在 gateway.json 里填 password 即可启用
+        （只保护「经网页访问」这条路，同网段知道 PC IP 仍可直连）
+  不要把 17890 映射到公网 / 端口转发到 WAN
+  别改 PC 端接口路径 /ping /state /cmd，网关是按这三个写的
+
+  点图标后若提示「命令已送达，电脑响应较慢」：不是断连。PC 端启动 / 结束进程
+  是同步执行的，可能要几秒，状态会自动刷新；连点已被拦截，不会重复启停。
+  只有真正离线时才会提示「电脑离线或地址不可达」。
+
+  远程关机：网页每台电脑卡片 / 详情页的电源按钮，点后必须二次确认，
+  约 10 秒后关机；网关与 PC 端还会各校验一次 confirm 标记，
+  10 秒内可在电脑上执行 shutdown /a 取消。关机后需手动开机或配 WOL。
+  旧版 exe 会提示「不支持远程关机，请升级到 V17+ 的 exe」，不会误关。
+
+
+五、文档索引
+------------
+  README.md                       项目总览、目录、接口、安全边界
+  docs/编译指南.md                环境要求、一键/手动构建、图标重生成、常见报错
+  docs/网关部署.md                路由器部署、配置、验证清单、排障
+  docs/给WorkBuddy的说明.md       让 WorkBuddy 接手编译的话术与坑位
+  prebuilt/istoreos/部署说明.txt  网关手动部署步骤（通用版，无本机 IP）

@@ -1,0 +1,108 @@
+远程启动 · iStoreOS 统一网关 部署说明（通用版）
+==============================================
+
+本文件配合 prebuilt/istoreos/ 使用。示例地址一律用 192.168.1.x，
+请替换成你自己路由器和电脑的实际 IP。
+
+
+一、角色分工
+------------
+- Windows PC：运行「远程启动服务端.exe」，提供 /ping /state /cmd。
+- iStoreOS / OpenWrt：跑本网关，托管网页 + 保存清单 + 反向代理。
+- 手机：浏览器打开 http://<路由器IP>:17890/，只跟路由器通信（同源，无跨域）。
+
+浏览器与 API 同源，PC 服务端不需要 CORS、不需要改配置。
+
+二、选对二进制
+--------------
+SSH 登录路由器后执行 uname -m：
+  x86_64 / amd64  → remote-gateway-linux-amd64
+  aarch64 / arm64 → remote-gateway-linux-arm64
+
+三、上传并启动
+--------------
+  mkdir -p /opt/remote-launcher
+把选中的二进制、gateway.json、init.d/remote-gateway 传到 /opt/remote-launcher/：
+
+  cd /opt/remote-launcher
+  cp remote-gateway-linux-amd64 remote-gateway
+  chmod +x remote-gateway
+  cp init.d/remote-gateway /etc/init.d/remote-gateway
+  chmod +x /etc/init.d/remote-gateway
+  /etc/init.d/remote-gateway enable
+  /etc/init.d/remote-gateway start
+
+  logread | grep remote-gateway          # 看日志
+  /etc/init.d/remote-gateway restart     # 重启
+  /etc/init.d/remote-gateway stop        # 停止
+
+procd 守护：进程被 kill -9 后约 8 秒自动拉起；enable 后断电重启自动运行。
+
+四、配置 gateway.json
+---------------------
+  {
+    "listen": ":17890",
+    "password": "",
+    "hosts": [
+      { "id": "pc_01", "name": "客厅电脑", "addr": "192.168.1.100:17890",
+        "remark": "一楼" }
+    ]
+  }
+
+也可以不预置 hosts，装好后直接在网页里点「+ 添加电脑」。
+清单、顺序、备注都存在这个文件里，多台手机打开同一地址看到的是同一份。
+端口被占用时把 "listen" 改成 ":17891" 再 restart。
+
+五、访问
+--------
+手机连同一 WiFi，浏览器打开 http://<路由器IP>:17890/
+（例如 http://192.168.1.1:17890/）。可「添加到主屏幕」，全屏无地址栏。
+
+口令默认关闭（password 为空）；想启用就填 password 再 restart，
+浏览器会记住 30 天。口令只保护「经网页 / 网关访问」这条路，
+同网段设备若知道 PC 的 IP:17890 仍可直连。
+
+六、添加电脑
+------------
+网页点「+ 添加电脑」，填：
+  名称：客厅电脑
+  地址：192.168.1.100:17890
+  备注：一楼（可留空）
+地址就是 PC 设置面板里「复制手机要填的地址」那个。
+建议先在路由器里给每台 PC 绑定静态 IP，避免 IP 变了失联。
+
+七、远程关机（V17+）
+--------------------
+条件：该电脑运行 V17+ 的「远程启动服务端.exe」且当前在线（离线时按钮置灰）。
+这是本包唯一需要升级 PC 端 exe 的功能：网页 / 路由器只能发命令，
+真正关机要由电脑上的服务端执行。端口、/ping /state /cmd 协议、
+设置面板都没变，只是多认识一条 type=shutdown 命令。
+
+用法：电脑卡片右上角的电源图标，或详情页「关闭这台电脑」，
+点后弹二次确认框（写明名称 / IP、提醒保存文件），确认后才发命令，
+约 10 秒后关机。
+
+三层防误操作：
+  1. 网页二次确认弹窗，点「取消」或弹窗空白处不发任何请求；
+  2. 网关 /api/cmd 对 type=shutdown 强制要求 confirm=true，否则 400 且不转发；
+  3. PC 端再校验一次，才执行 shutdown.exe /s /t 10（隐藏窗口、不强制杀进程）。
+
+10 秒宽限内可在电脑上执行 shutdown /a 取消。关机后需手动开机，
+或在主板 / 路由器侧开启网络唤醒（WOL）。
+旧版 exe 会提示「不支持远程关机，请升级到 V17+ 的 exe」，不会误关。
+升级步骤：托盘右键「退出」→ 覆盖 exe → 双击运行（配置不会丢）。
+
+八、常见问题
+------------
+  网页打不开       确认服务已 start、17890 在监听；别从 WAN 访问
+  电脑显示离线     PC 是否开机、exe 是否在跑、地址端口是否正确、
+                   PC 防火墙是否放行（设置面板里有一键放行）
+  图标不显示       PC 端 V9+ 才支持 exe 自动图标 / 自定义图标
+  状态不更新       网页每 3 秒自动轮询，回到前台会立即刷新一次
+  点关机提示升级   该电脑的服务端需升级到 V17+
+  改前端没生效     静态资源带版本号，手机刷新一次页面（或划掉标签重开）
+
+九、安全提醒
+------------
+无 TLS、无强鉴权，仅限家庭 / 可信局域网使用；
+不要把 17890 映射到公网 / 端口转发到 WAN。

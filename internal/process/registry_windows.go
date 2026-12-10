@@ -1,0 +1,226 @@
+//go:build windows
+
+package process
+
+import (
+	"errors"
+	"os/exec"
+	"sync"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/local/remote-launcher/internal/model"
+)
+
+const (
+	createNoWindow  = 0x08000000
+	detachedProcess = 0x00000008
+)
+
+type jobObjectExtendedLimitInformation struct {
+	BasicLimitInformation windows.JOBOBJECT_BASIC_LIMIT_INFORMATION
+	IoInfo                windows.IO_COUNTERS
+	ProcessMemoryLimit    uintptr
+	JobMemoryLimit        uintptr
+	PeakProcessMemoryUsed uintptr
+	PeakJobMemoryUsed     uintptr
+}
+
+type Record struct {
+	Cmd   *exec.Cmd
+	Job   windows.Handle
+	PID   int
+	State model.State
+}
+
+type SnapshotItem struct {
+	State model.State
+	PID   int
+}
+
+type Registry struct {
+	mu     sync.Mutex
+	records map[string]*Record
+	sem    chan struct{}
+	onExit func(string)
+}
+
+func New(onExit func(string)) *Registry {
+	return &Registry{
+		records: make(map[string]*Record),
+		sem:     make(chan struct{}, 4),
+		onExit:  onExit,
+	}
+}
+
+func (r *Registry) Mark(id string, state model.State, pid int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec, ok := r.records[id]; ok {
+		rec.State = state
+		if pid > 0 {
+			rec.PID = pid
+		}
+		return
+	}
+	r.records[id] = &Record{State: state, PID: pid}
+}
+
+func (r *Registry) Start(e model.Entry) (int, error) {
+	select {
+	case r.sem <- struct{}{}:
+		defer func() { <-r.sem }()
+	default:
+		return 0, errors.New("too many concurrent entries")
+	}
+
+	r.mu.Lock()
+	if rec, ok := r.records[e.ID]; ok && rec.State == model.StateRunning {
+		r.mu.Unlock()
+		return rec.PID, nil
+	}
+	r.records[e.ID] = &Record{State: model.StateStarting}
+	r.mu.Unlock()
+
+	cmd := exec.Command(e.Path, e.Args...)
+	cmd.Dir = e.WorkDir
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    e.HideWindow,
+		CreationFlags: createNoWindow | detachedProcess,
+	}
+
+	if err := cmd.Start(); err != nil {
+		r.Mark(e.ID, model.StateError, 0)
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+
+	job, err := createJob()
+	if err != nil {
+		cmd.Process.Kill()
+		r.Mark(e.ID, model.StateError, 0)
+		return 0, err
+	}
+
+	ph, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		windows.CloseHandle(job)
+		cmd.Process.Kill()
+		r.Mark(e.ID, model.StateError, 0)
+		return 0, err
+	}
+	err = windows.AssignProcessToJobObject(job, ph)
+	windows.CloseHandle(ph)
+	if err != nil {
+		windows.CloseHandle(job)
+		cmd.Process.Kill()
+		r.Mark(e.ID, model.StateError, 0)
+		return 0, err
+	}
+
+	rec := &Record{Cmd: cmd, Job: job, PID: pid, State: model.StateRunning}
+	r.mu.Lock()
+	r.records[e.ID] = rec
+	r.mu.Unlock()
+
+	go r.watch(e.ID, rec)
+	return pid, nil
+}
+
+func createJob() (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	info := jobObjectExtendedLimitInformation{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	_, err = windows.SetInformationJobObject(
+		job,
+		windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+	)
+	if err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	return job, nil
+}
+
+func (r *Registry) watch(id string, rec *Record) {
+	_ = rec.Cmd.Wait()
+
+	r.mu.Lock()
+	if cur, ok := r.records[id]; ok && cur == rec {
+		cur.State = model.StateStopped
+		cur.PID = 0
+		if cur.Job != 0 {
+			windows.CloseHandle(cur.Job)
+			cur.Job = 0
+		}
+	}
+	r.mu.Unlock()
+
+	<-r.sem
+	if r.onExit != nil {
+		r.onExit(id)
+	}
+}
+
+func (r *Registry) Stop(id string) error {
+	r.mu.Lock()
+	rec, ok := r.records[id]
+	if !ok || rec.State == model.StateStopped {
+		r.mu.Unlock()
+		return nil
+	}
+	rec.State = model.StateStopping
+	job := rec.Job
+	r.mu.Unlock()
+
+	if job != 0 {
+		return windows.TerminateJobObject(job, 1)
+	}
+	if rec.Cmd != nil && rec.Cmd.Process != nil {
+		return rec.Cmd.Process.Kill()
+	}
+	return nil
+}
+
+func (r *Registry) State(id string) model.State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec, ok := r.records[id]; ok {
+		return rec.State
+	}
+	return model.StateStopped
+}
+
+func (r *Registry) Snapshot() map[string]SnapshotItem {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]SnapshotItem, len(r.records))
+	for id, rec := range r.records {
+		out[id] = SnapshotItem{State: rec.State, PID: rec.PID}
+	}
+	return out
+}
+
+func (r *Registry) CloseAll() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, rec := range r.records {
+		if rec.Job != 0 {
+			_ = windows.TerminateJobObject(rec.Job, 1)
+			windows.CloseHandle(rec.Job)
+			rec.Job = 0
+		}
+		rec.State = model.StateStopped
+	}
+	return nil
+}

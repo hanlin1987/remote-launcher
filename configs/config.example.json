@@ -1,0 +1,19 @@
+{
+  "deviceId": "device-20261207000000",
+  "listenAddr": "0.0.0.0:17890",
+  "entries": [
+    {
+      "id": "tool_001",
+      "name": "同步工具",
+      "icon": "桌面11.svg",
+      "kind": "exe",
+      "path": "C:\\Tools\\sync.exe",
+      "args": ["--silent", "--background"],
+      "workDir": "C:\\Tools",
+      "hideWindow": true,
+      "requireConfirm": false,
+      "closePolicy": "tree",
+      "enabled": true
+    }
+  ]
+}

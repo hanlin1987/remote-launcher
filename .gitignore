@@ -1,0 +1,46 @@
+# 构建产物（源码构建时生成，不入库）
+/dist/
+/bin/
+*.exe
+*.apk
+*.syso~
+
+# prebuilt/ 里是随包分发的成品，需要入库——对上面的规则开例外
+!prebuilt/*.exe
+!prebuilt/*.apk
+!prebuilt/**/*.exe
+!prebuilt/**/*.apk
+
+# Flutter 生成物（由 flutter pub get / flutter create 生成，含本机绝对路径）
+android/.dart_tool/
+android/.idea/
+android/.flutter-plugins
+android/.flutter-plugins-dependencies
+android/build/
+android/android/.gradle/
+android/android/build/
+android/android/local.properties
+android/ios/Flutter/Generated.xcconfig
+android/ios/Flutter/flutter_export_environment.sh
+android/ios/Flutter/ephemeral/
+android/macos/Flutter/ephemeral/
+*.iml
+
+# 临时文件
+*.log
+*.tmp
+*.pyc
+__pycache__/
+
+# 私钥 / 本机配置 / 敏感信息，绝不入库
+*.keystore
+*.jks
+*.pem
+*.key
+adbkey
+adbkey.pub
+local.properties
+**/项目记忆/
+**/签名与配对/
+*隐私*
+
