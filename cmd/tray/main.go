@@ -112,6 +112,16 @@ func main() {
 			if !found || !e.Enabled {
 				return event(cmd, cmd.EntryID, model.StateError, 0, "entry not found or disabled")
 			}
+			// 启动前先探测系统：exe 若已在运行（手动打开或上次已启动），直接认领，
+			// 避免重复启动单实例程序——第二个实例会把参数转给第一个后自行退出，
+			// 表现为「一点打开就自动关闭」。
+			if e.Kind == model.KindEXE {
+				if pids := process.FindByPath(e.Path); len(pids) > 0 {
+					reg.Adopt(e.ID, pids[0])
+					audit.Write("adopted running id=%s pid=%d", e.ID, pids[0])
+					return event(cmd, e.ID, model.StateRunning, pids[0], "已在运行，已接管")
+				}
+			}
 			reg.Mark(e.ID, model.StateStarting, 0)
 			pid, err := executor.Start(e, reg)
 			if err != nil {
@@ -273,9 +283,29 @@ func snapshotEvents(c *model.Config, reg *process.Registry) []model.StateEvent {
 		}
 		st := model.StateStopped
 		pid := 0
-		if item, ok := snap[e.ID]; ok {
+		item, recorded := snap[e.ID]
+		if recorded {
 			st = item.State
 			pid = item.PID
+		}
+
+		// 只有 exe 条目能按可执行文件路径探测；file/folder 由 rundll32 打开，
+		// 无法可靠对应到具体进程，保持原逻辑。
+		if e.Kind == model.KindEXE {
+			pids := process.FindByPath(e.Path)
+			if len(pids) > 0 {
+				// 系统里确实在跑：显示运行中；若此前无记录或非托管进程，则认领并刷新 PID。
+				if !recorded || item.External || st == model.StateStopped || st == model.StateUnknown || st == model.StateError {
+					pid = pids[0]
+					reg.Adopt(e.ID, pid)
+					st = model.StateRunning
+				}
+			} else if recorded && item.External && (st == model.StateRunning || st == model.StateStarting) {
+				// 认领的外部进程已退出：纠正为已停止，并清掉记录，避免残留 Running 挡住下次启动。
+				reg.Clear(e.ID)
+				st = model.StateStopped
+				pid = 0
+			}
 		}
 		out = append(out, model.NewEntryEvent(e, st, pid))
 	}

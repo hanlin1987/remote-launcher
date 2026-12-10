@@ -29,15 +29,17 @@ type jobObjectExtendedLimitInformation struct {
 }
 
 type Record struct {
-	Cmd   *exec.Cmd
-	Job   windows.Handle
-	PID   int
-	State model.State
+	Cmd      *exec.Cmd
+	Job      windows.Handle
+	PID      int
+	State    model.State
+	External bool // true = 通过进程探测认领的、非本服务启动的进程
 }
 
 type SnapshotItem struct {
-	State model.State
-	PID   int
+	State    model.State
+	PID      int
+	External bool
 }
 
 type Registry struct {
@@ -66,6 +68,21 @@ func (r *Registry) Mark(id string, state model.State, pid int) {
 		return
 	}
 	r.records[id] = &Record{State: state, PID: pid}
+}
+
+// Adopt 认领一个已经存在的外部进程：记上 PID 但没有 Job/Cmd 托管。
+// 用于「用户手动打开、或服务端重启前就存在」的进程，避免重复启动单实例程序导致自杀。
+func (r *Registry) Adopt(id string, pid int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.records[id] = &Record{State: model.StateRunning, PID: pid, External: true}
+}
+
+// Clear 删除条目记录（外部进程退出后调用，避免残留的 Running 记录挡住下次启动）。
+func (r *Registry) Clear(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.records, id)
 }
 
 func (r *Registry) Start(e model.Entry) (int, error) {
@@ -181,13 +198,20 @@ func (r *Registry) Stop(id string) error {
 	}
 	rec.State = model.StateStopping
 	job := rec.Job
+	pid := rec.PID
+	external := rec.External
+	cmd := rec.Cmd
 	r.mu.Unlock()
 
 	if job != 0 {
 		return windows.TerminateJobObject(job, 1)
 	}
-	if rec.Cmd != nil && rec.Cmd.Process != nil {
-		return rec.Cmd.Process.Kill()
+	if cmd != nil && cmd.Process != nil {
+		return cmd.Process.Kill()
+	}
+	// 外部认领的进程（手动打开或服务端重启前就存在）：没有 Job 托管，按 PID 终止
+	if external && pid > 0 {
+		return KillPID(pid)
 	}
 	return nil
 }
@@ -206,7 +230,7 @@ func (r *Registry) Snapshot() map[string]SnapshotItem {
 	defer r.mu.Unlock()
 	out := make(map[string]SnapshotItem, len(r.records))
 	for id, rec := range r.records {
-		out[id] = SnapshotItem{State: rec.State, PID: rec.PID}
+		out[id] = SnapshotItem{State: rec.State, PID: rec.PID, External: rec.External}
 	}
 	return out
 }

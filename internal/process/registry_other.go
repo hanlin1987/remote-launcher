@@ -11,8 +11,9 @@ import (
 type Record struct{}
 
 type SnapshotItem struct {
-	State model.State
-	PID   int
+	State    model.State
+	PID      int
+	External bool
 }
 
 type Registry struct{}
@@ -20,6 +21,10 @@ type Registry struct{}
 func New(onExit func(string)) *Registry { return &Registry{} }
 
 func (r *Registry) Mark(id string, state model.State, pid int) {}
+
+func (r *Registry) Adopt(id string, pid int) {}
+
+func (r *Registry) Clear(id string) {}
 
 func (r *Registry) Start(e model.Entry) (int, error) {
 	return 0, errors.New("process launcher requires windows")
