@@ -216,6 +216,13 @@ function patchLive() {
     setText('n-total', all.length);
     setText('n-run', running);
     setText('n-stop', Math.max(0, all.length - running));
+    // 亮度：用户正在拖动时不覆盖，避免打断操作。
+    const range = document.getElementById('bright-range');
+    const stCur = S.status[S.cur];
+    if (range && document.activeElement !== range && stCur?.brightness?.supported) {
+      range.value = stCur.brightness.value;
+      setText('bright-val', stCur.brightness.value + '%');
+    }
     document.querySelectorAll('.tile[data-entry]').forEach(t => {
       const e = all.find(x => x.entryId === t.dataset.entry);
       if (!e) return;
@@ -366,6 +373,31 @@ function renderList() {
   </div>`;
 }
 
+/* 屏幕亮度卡片：支持调节时给滑块，不支持时给出说明。
+   注意：亮度值不放进 sig()，否则每次拖动都会触发整页重绘。 */
+function brightnessCard(hostId, st) {
+  const b = st?.brightness;
+  if (!st?.online) return '';
+  if (!b || !b.supported) {
+    const note = b?.note || '这台电脑不支持软件调节亮度';
+    return `<div class="bright-card" data-bright-card>
+      <div class="bright-head">${I.monitor}<span>屏幕亮度</span></div>
+      <div class="bright-note">${esc(note)}</div>
+    </div>`;
+  }
+  const modeNote = b.mode === 'wmi' ? '笔记本背光' : '软件调光（画面变暗）';
+  return `<div class="bright-card" data-bright-card data-host="${esc(hostId)}">
+    <div class="bright-head">${I.monitor}<span>屏幕亮度</span><b class="bright-val" id="bright-val">${b.value}%</b></div>
+    <div class="bright-slider">
+      <span>0</span>
+      <input type="range" min="0" max="100" step="1" value="${b.value}"
+             id="bright-range" data-host="${esc(hostId)}" aria-label="屏幕亮度">
+      <span>100</span>
+    </div>
+    <div class="bright-foot">${esc(modeNote)} · 松手后生效</div>
+  </div>`;
+}
+
 function renderDetail() {
   const h = S.hosts.find(x => x.id === S.cur);
   if (!h) { S.view = 'list'; S.cur = null; return renderList(); }
@@ -416,6 +448,8 @@ function renderDetail() {
       <div class="stat"><div class="num" id="n-stop">${Math.max(0, all.length - running)}</div><div class="lbl">已停止</div></div>
     </div>
 
+    ${brightnessCard(h.id, st)}
+
     <div class="seg">
       <button data-act="filter" data-v="all" class="${S.filter === 'all' ? 'active' : ''}">全部</button>
       <button data-act="filter" data-v="running" class="${S.filter === 'running' ? 'active' : ''}">运行中</button>
@@ -454,6 +488,20 @@ function bindAppEvents() {
       case 'back': S.view = 'list'; S.cur = null; S.filter = 'all'; render(); window.scrollTo(0, 0); break;
       case 'filter': S.filter = el.dataset.v; render(); break;
       case 'toggle': toggleEntry(id, el.dataset.entry); break;
+    }
+  };
+
+  // 亮度滑块：拖动时只更新数字显示，松手（change）才发命令，避免刷屏。
+  app.oninput = (e) => {
+    if (e.target && e.target.id === 'bright-range') {
+      const v = e.target.value;
+      const label = document.getElementById('bright-val');
+      if (label) label.textContent = v + '%';
+    }
+  };
+  app.onchange = (e) => {
+    if (e.target && e.target.id === 'bright-range') {
+      setBrightness(e.target.dataset.host, parseInt(e.target.value, 10));
     }
   };
 
@@ -589,6 +637,28 @@ async function toggleEntry(hostId, entryId) {
   } finally {
     if (S.cmdBusy === key) S.cmdBusy = null;
   }
+}
+
+async function setBrightness(hostId, value) {
+  if (!hostId || Number.isNaN(value)) return;
+  if (!S.hosts.find(h => h.id === hostId)) return;
+  toast('正在调节亮度…');
+  try {
+    const { ok, data } = await api('/api/cmd?id=' + encodeURIComponent(hostId), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'brightness', value: Math.max(0, Math.min(100, value)) })
+    });
+    if (!ok) {
+      toast(data.error || '亮度调节失败');
+    } else {
+      toast('亮度已调节');
+    }
+  } catch (err) {
+    toast('亮度调节失败');
+  }
+  // 回读一次真实亮度（用户可能又拖了，或电脑端不支持）。
+  await pollOne(hostId);
+  applyStatus();
 }
 
 async function saveHosts(req) {

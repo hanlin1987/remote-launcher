@@ -11,6 +11,11 @@
 !prebuilt/**/*.exe
 !prebuilt/**/*.apk
 
+# dist/ 编译产物：用户要求把编译好的文件也入库
+!dist/
+!dist/*.exe
+!dist/*.apk
+
 # Flutter 生成物（由 flutter pub get / flutter create 生成，含本机绝对路径）
 android/.dart_tool/
 android/.idea/

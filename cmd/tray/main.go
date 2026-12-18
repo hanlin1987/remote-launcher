@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/local/remote-launcher/internal/autostart"
+	"github.com/local/remote-launcher/internal/brightness"
 	"github.com/local/remote-launcher/internal/config"
 	"github.com/local/remote-launcher/internal/executor"
 	"github.com/local/remote-launcher/internal/logger"
@@ -104,6 +105,16 @@ func main() {
 		return snapshotEvents(cfgPtr.Load(), reg)
 	})
 
+	// 亮度控制器：启动时探测一次能力（笔记本 WMI / 台式机 Gamma 软件调光）。
+	br := brightness.New()
+	local.SetBrightnessSource(func() map[string]any {
+		info := br.Get()
+		return map[string]any{
+			"value": info.Value, "supported": info.Supported,
+			"mode": info.Mode, "note": info.Note,
+		}
+	})
+
 	handler := func(cmd model.Command) *model.StateEvent {
 		c := cfgPtr.Load()
 		switch cmd.Type {
@@ -145,6 +156,17 @@ func main() {
 			}
 			audit.Write("stopped id=%s", e.ID)
 			return event(cmd, e.ID, model.StateStopped, 0, "")
+
+		case "brightness":
+			// 设置屏幕亮度：笔记本走 WMI 背光，台式机走 Gamma 软件调光。
+			info, err := br.Set(cmd.Value)
+			if err != nil {
+				audit.Write("brightness set failed err=%v", err)
+				return event(cmd, "__brightness__", model.StateError, 0, "亮度设置失败: "+err.Error())
+			}
+			audit.Write("brightness set to %d mode=%s", info.Value, info.Mode)
+			// 返回 nil → 网关回 {"ok":true}；网页随后重新拉 /state 获取新亮度。
+			return nil
 
 		case "shutdown":
 			// 三层防误操作：网页二次确认弹窗 → 网关校验 confirm → 这里再校验一次。

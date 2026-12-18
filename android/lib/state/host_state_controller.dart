@@ -20,6 +20,7 @@ class HostStateController extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, HttpService> _services = <String, HttpService>{};
   final Set<String> _probing = <String>{};
   final Map<String, List<String>> _entryOrders = <String, List<String>>{};
+  final Map<String, BrightnessInfo> _brightness = <String, BrightnessInfo>{};
 
   SharedPreferences? _prefs;
   Timer? _pollTimer;
@@ -33,6 +34,9 @@ class HostStateController extends ChangeNotifier with WidgetsBindingObserver {
 
   List<Host> get hosts => List.unmodifiable(_hosts);
   List<LaunchEntry> get entries => List.unmodifiable(_entries);
+
+  /// 某台电脑的屏幕亮度状态（没有则不支持）。
+  BrightnessInfo? brightnessOf(String hostId) => _brightness[hostId];
 
   int get onlineCount => _hosts.where((h) => h.online).length;
 
@@ -89,8 +93,13 @@ class HostStateController extends ChangeNotifier with WidgetsBindingObserver {
       applyStatus(host.id, ok);
       if (ok) {
         try {
-          final events = await service.fetchStates();
-          applyEvents(host.id, events);
+          final snap = await service.fetchSnapshot();
+          applyEvents(host.id, snap.events);
+          if (snap.brightness != null) {
+            _brightness[host.id] = snap.brightness!;
+          } else {
+            _brightness.remove(host.id);
+          }
         } catch (_) {
           applyStatus(host.id, false);
         }
@@ -425,6 +434,36 @@ class HostStateController extends ChangeNotifier with WidgetsBindingObserver {
     }
     notifyListeners();
     await _probeHost(host);
+  }
+
+  /// 设置某台电脑的屏幕亮度。乐观更新本地值，失败则回退并提示。
+  Future<void> setBrightness(String hostId, int value) async {
+    final service = _services[hostId];
+    if (service == null) return;
+    final previous = _brightness[hostId];
+    if (previous == null) return;
+
+    _brightness[hostId] = BrightnessInfo(
+      value: value.clamp(0, 100),
+      supported: previous.supported,
+      mode: previous.mode,
+      note: previous.note,
+    );
+    notifyListeners();
+
+    try {
+      await service.setBrightness(value);
+      message = '亮度已调节';
+    } catch (_) {
+      if (previous != null) _brightness[hostId] = previous;
+      message = '亮度调节失败，请检查 WiFi';
+    }
+    notifyListeners();
+    // 回读真实值，避免本地与实际不一致。
+    await _probeHost(_hosts.firstWhere(
+      (h) => h.id == hostId,
+      orElse: () => _hosts.first,
+    ));
   }
 
   @override

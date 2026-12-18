@@ -12,6 +12,8 @@ type Command struct {
 	// Confirm 是破坏性命令（目前只有关机）的二次确认标记。
 	// 网页弹窗确认后才会带上，网关和 PC 端都会各自校验一次。
 	Confirm bool `json:"confirm,omitempty"`
+	// Value 是数值型命令的参数，目前用于 brightness（0-100）。
+	Value int `json:"value,omitempty"`
 }
 
 type StateEvent struct {
