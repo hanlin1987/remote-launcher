@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../models/entry_state.dart';
 import '../models/host.dart';
-import '../network/protocol.dart';
 import '../state/host_state_controller.dart';
 import 'entry_tile.dart';
 import 'theme.dart';
@@ -20,13 +19,6 @@ class HostDetailPage extends StatefulWidget {
 
 class _HostDetailPageState extends State<HostDetailPage> {
   int filter = 0;
-  double? _brightnessDraft; // 正在拖动的亮度草稿值，松手才提交
-
-  /// 亮度滑块当前显示值：拖动中优先用草稿，否则用服务端值。
-  double _brightnessValue(BrightnessInfo? info) {
-    if (_brightnessDraft != null) return _brightnessDraft!;
-    return (info?.value ?? 100).toDouble();
-  }
 
   @override
   void initState() {
@@ -176,10 +168,6 @@ class _HostDetailPageState extends State<HostDetailPage> {
             ),
             const SizedBox(height: 18),
 
-            // 屏幕亮度卡片：支持调节时给滑块，不支持时给说明。
-            _buildBrightnessCard(controller, host.online, controller.brightnessOf(widget.hostId)),
-            const SizedBox(height: 18),
-
             SegmentedBar(
               items: [
                 '全部 ${all.length}',
@@ -307,61 +295,6 @@ class _HostDetailPageState extends State<HostDetailPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// 屏幕亮度卡片：滑块拖动时只更新本地草稿，松手才发命令。
-  Widget _buildBrightnessCard(HostStateController controller, bool online, BrightnessInfo? info) {
-    if (!online) return const SizedBox.shrink();
-    if (info == null || !info.supported) {
-      return AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SectionLabel('屏幕亮度'),
-            const SizedBox(height: 10),
-            Text(
-              info?.note.isNotEmpty == true
-                  ? info!.note
-                  : '这台电脑不支持软件调节亮度',
-              style: AppText.caption,
-            ),
-          ],
-        ),
-      );
-    }
-    final value = _brightnessValue(info);
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionLabel(
-            '屏幕亮度',
-            trailing: Text(
-              '${value.round()}%',
-              style: AppText.bodyBold.copyWith(color: AppColors.accent),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Slider(
-            value: value,
-            min: 0,
-            max: 100,
-            divisions: 100,
-            activeColor: AppColors.accent,
-            onChanged: (v) => setState(() => _brightnessDraft = v),
-            onChangeEnd: (v) async {
-              await controller.setBrightness(widget.hostId, v.round());
-              if (mounted) setState(() => _brightnessDraft = null);
-            },
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '${info.modeLabel} · 松手后生效',
-            style: AppText.caption,
-          ),
-        ],
       ),
     );
   }

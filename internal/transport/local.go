@@ -15,13 +15,12 @@ import (
 // 手机在同一 WiFi 下直接访问 电脑IP:端口。
 // 局域网可信环境，不做鉴权（用户要求无密钥）。
 type Local struct {
-	addr       string
-	deviceID   string
-	server     *http.Server
-	handler    Handler
-	states     func() []model.StateEvent
-	brightness func() map[string]any
-	status     StatusFunc
+	addr     string
+	deviceID string
+	server   *http.Server
+	handler  Handler
+	states   func() []model.StateEvent
+	status   StatusFunc
 }
 
 func NewLocal(addr, deviceID string) *Local {
@@ -33,9 +32,6 @@ func NewLocal(addr, deviceID string) *Local {
 
 // SetStateSource 注入完整条目状态快照（含名称、类型、图标）。
 func (l *Local) SetStateSource(f func() []model.StateEvent) { l.states = f }
-
-// SetBrightnessSource 注入亮度状态快照（value/supported/mode/note）。
-func (l *Local) SetBrightnessSource(f func() map[string]any) { l.brightness = f }
 
 func (l *Local) Start(ctx context.Context, hostID string, handler Handler, onStatus StatusFunc) error {
 	l.handler = handler
@@ -79,24 +75,16 @@ func (l *Local) handlePing(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (l *Local) stateMap() map[string]any {
-	events := []model.StateEvent{}
-	if l.states != nil {
-		events = l.states()
-	}
-	m := map[string]any{"states": events}
-	if l.brightness != nil {
-		m["brightness"] = l.brightness()
-	}
-	return m
-}
-
 func (l *Local) handleState(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, l.stateMap())
+	events := []model.StateEvent{}
+	if l.states != nil {
+		events = l.states()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"states": events})
 }
 
 func (l *Local) handleCmd(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +98,11 @@ func (l *Local) handleCmd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cmd.Type == "state" || cmd.Type == "query" {
-		writeJSON(w, http.StatusOK, l.stateMap())
+		events := []model.StateEvent{}
+		if l.states != nil {
+			events = l.states()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"states": events})
 		return
 	}
 	if l.handler == nil {

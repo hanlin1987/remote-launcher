@@ -230,31 +230,6 @@ svg { display: block; }
 .stat .num.green { color: var(--green); }
 .stat .num.blue { color: var(--accent); }
 
-/* ---------- 屏幕亮度卡片 ---------- */
-.bright-card {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 14px; padding: 13px 15px; margin-bottom: 16px;
-}
-.bright-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
-.bright-head svg { width: 17px; height: 17px; color: var(--accent); }
-.bright-head .bright-val { margin-left: auto; color: var(--accent); font-size: 15px; font-variant-numeric: tabular-nums; }
-.bright-slider { display: flex; align-items: center; gap: 11px; margin-top: 11px; }
-.bright-slider span { color: var(--muted); font-size: 11.5px; min-width: 18px; text-align: center; }
-.bright-slider input[type="range"] {
-  flex: 1; appearance: none; -webkit-appearance: none; height: 5px; border-radius: 4px;
-  background: linear-gradient(90deg, var(--accent), #6b9dff); outline: none; cursor: pointer;
-}
-.bright-slider input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 19px; height: 19px; border-radius: 50%;
-  background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 7px rgba(0,0,0,.35); cursor: pointer;
-}
-.bright-slider input[type="range"]::-moz-range-thumb {
-  width: 15px; height: 15px; border-radius: 50%; background: #fff;
-  border: 3px solid var(--accent); box-shadow: 0 2px 7px rgba(0,0,0,.35); cursor: pointer;
-}
-.bright-foot { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
-.bright-note { color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.6; }
-
 .seg {
   display: flex; gap: 4px; padding: 4px; border-radius: 12px;
   background: var(--card-2); border: 1px solid var(--border); margin-bottom: 16px;

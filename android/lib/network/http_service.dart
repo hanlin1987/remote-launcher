@@ -83,39 +83,6 @@ class HttpService {
         .toList();
   }
 
-  /// 一次拉取条目状态 + 屏幕亮度（共用一个 /state 请求）。
-  Future<HostSnapshot> fetchSnapshot() async {
-    final data = await _postJson('/state', {'type': 'state'});
-    final list = data['states'];
-    final events = list is List
-        ? list
-            .whereType<Map>()
-            .map((m) => StateEvent.fromJson(Map<String, dynamic>.from(m)))
-            .toList()
-        : <StateEvent>[];
-    final b = data['brightness'];
-    final brightness = b is Map<String, dynamic>
-        ? BrightnessInfo.fromJson(b)
-        : null;
-    return HostSnapshot(events: events, brightness: brightness);
-  }
-
-  /// 读取屏幕亮度状态（value/supported/mode/note），不支持时返回 null。
-  Future<BrightnessInfo?> fetchBrightness() async {
-    final data = await _postJson('/state', {'type': 'state'});
-    final b = data['brightness'];
-    if (b is! Map<String, dynamic>) return null;
-    return BrightnessInfo.fromJson(b);
-  }
-
-  /// 设置屏幕亮度（0-100）。
-  Future<void> setBrightness(int value) async {
-    await _postJson('/cmd', CommandBuilder.build(
-      type: 'brightness',
-      value: value.clamp(0, 100),
-    ));
-  }
-
   /// 发送 start/stop 指令，返回电脑回执事件。
   Future<List<StateEvent>> send(Map<String, dynamic> cmd) async {
     final data = await _postJson('/cmd', cmd);

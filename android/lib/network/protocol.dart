@@ -38,58 +38,20 @@ class StateEvent {
   }
 }
 
-/// 电脑屏幕亮度状态。
-class BrightnessInfo {
-  final int value;
-  final bool supported;
-  final String mode;
-  final String note;
-
-  BrightnessInfo({
-    required this.value,
-    required this.supported,
-    required this.mode,
-    required this.note,
-  });
-
-  factory BrightnessInfo.fromJson(Map<String, dynamic> json) {
-    return BrightnessInfo(
-      value: (json['value'] as num?)?.toInt() ?? 100,
-      supported: json['supported'] == true,
-      mode: json['mode'] ?? 'none',
-      note: json['note'] ?? '',
-    );
-  }
-
-  String get modeLabel => mode == 'wmi' ? '笔记本背光' : '软件调光（画面变暗）';
-}
-
-/// 一次 /state 拉取的完整快照。
-class HostSnapshot {
-  final List<StateEvent> events;
-  final BrightnessInfo? brightness;
-
-  HostSnapshot({required this.events, required this.brightness});
-}
-
 class CommandBuilder {
   /// 构造指令。局域网直连无鉴权，仅需 type/entryId/reqId。
-  /// value 用于数值型命令（目前是 brightness）。
   static Map<String, dynamic> build({
     required String type,
     String entryId = '',
     String reqId = '',
-    int? value,
   }) {
-    final cmd = <String, dynamic>{
+    return <String, dynamic>{
       'type': type,
       'entryId': entryId,
       'reqId': reqId,
       'nonce': _nonce(),
       'ts': DateTime.now().millisecondsSinceEpoch ~/ 1000,
     };
-    if (value != null) cmd['value'] = value;
-    return cmd;
   }
 
   static String _nonce() {

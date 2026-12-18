@@ -440,10 +440,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	// ping 与 state 并发调用，PC 离线时最多等一个超时周期。
 	type result struct {
-		deviceID   string
-		states     []map[string]any
-		brightness map[string]any
-		err        error
+		deviceID string
+		states   []map[string]any
+		err      error
 	}
 	ch := make(chan result, 2)
 	go func() {
@@ -468,20 +467,18 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var v struct {
-			States     []map[string]any `json:"states"`
-			Brightness map[string]any   `json:"brightness"`
+			States []map[string]any `json:"states"`
 		}
 		if err := json.Unmarshal(b, &v); err != nil {
 			ch <- result{err: err}
 			return
 		}
-		ch <- result{states: v.States, brightness: v.Brightness}
+		ch <- result{states: v.States}
 	}()
 
 	online := false
 	deviceID := ""
 	states := []map[string]any{}
-	var brightness map[string]any
 	errMsg := ""
 	for i := 0; i < 2; i++ {
 		res := <-ch
@@ -495,22 +492,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if res.states != nil {
 			online = true
 			states = res.states
-			brightness = res.brightness
 		}
 	}
 	if !online {
 		errMsg = "电脑离线或地址不可达"
 	}
-	resp := map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"online":   online,
 		"deviceId": deviceID,
 		"states":   states,
 		"error":    errMsg,
-	}
-	if brightness != nil {
-		resp["brightness"] = brightness
-	}
-	writeJSON(w, http.StatusOK, resp)
+	})
 }
 
 func (s *Server) handleCmd(w http.ResponseWriter, r *http.Request) {
